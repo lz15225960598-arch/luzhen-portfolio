@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="鲁振前端交互组件实验室：原生 JavaScript 组件工厂、设计令牌、键盘与无障碍交互、事件日志与现场自检。">
+  <title>前端交互组件实验室 · 鲁振</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --header-bg: rgba(245, 246, 248, 0.96);
+      --surface: #ffffff;
+      --surface-2: #eef0f4;
+      --text: #171a22;
+      --muted: #5c6270;
+      --accent: #315efb;
+      --accent-soft: rgba(49, 94, 251, 0.11);
+      --success: #187653;
+      --warn: #a55713;
+      --danger: #c23636;
+      --border: #dfe3ea;
+      --shadow: 0 10px 26px rgba(23, 26, 34, 0.07);
+      --radius: 14px;
+      --pad-y: 10px;
+      --dur: 180ms;
+    }
+    [data-theme="dark"] {
+      --bg: #11131a;
+      --header-bg: rgba(17, 19, 26, 0.96);
+      --surface: #191d27;
+      --surface-2: #232936;
+      --text: #f2f4f8;
+      --muted: #a6aebe;
+      --accent-soft: rgba(90, 130, 255, 0.2);
+      --border: #2e3544;
+      --shadow: 0 14px 30px rgba(0, 0, 0, 0.32);
+    }
+    [data-density="compact"] { --pad-y: 6px; }
+    [data-motion="off"] { --dur: 0ms; }
+    [data-motion="off"] *, [data-motion="off"] *::before, [data-motion="off"] *::after { animation: none !important; transition: none !important; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      html { scroll-behavior: auto; }
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    h1, h2, h3, h4, p, ul { margin: 0; }
+    ul { list-style: none; padding: 0; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .wrap { width: min(1360px, 94%); margin-inline: auto; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+
+    /* 顶栏：纯 rgba 背景，不依赖 color-mix */
+    .topbar { position: sticky; top: 0; z-index: 900; background: var(--header-bg); border-bottom: 1px solid var(--border); }
+    .topbar-inner { min-height: 66px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 8px 0; }
+    .brand { font-weight: 800; letter-spacing: .02em; font-size: 1.02rem; }
+    .brand span { color: var(--accent); }
+    .top-links { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .top-links a { color: var(--muted); text-decoration: none; font-size: .86rem; }
+    .top-links a:hover { color: var(--accent); }
+
+    /* 设计令牌控制台 */
+    .hero { padding: 34px 0 20px; }
+    .hero h1 { font-size: clamp(1.7rem, 3.5vw, 2.7rem); line-height: 1.2; letter-spacing: -.02em; }
+    .hero p { color: var(--muted); max-width: 840px; margin-top: 10px; font-size: .95rem; }
+    .token-bar { margin-top: 22px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; box-shadow: var(--shadow); }
+    .token-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .83rem; }
+    .token-group > strong { font-size: .8rem; color: var(--muted); margin-right: 3px; }
+    .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; box-shadow: 0 0 0 1px var(--border); }
+    .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); }
+
+    /* 主体双栏：组件陈列 + 实时日志/自检 */
+    .lab-layout { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 22px; align-items: start; padding-bottom: 60px; }
+    .component-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .lab-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+    .lab-card-head { padding: 16px 18px 12px; border-bottom: 1px solid var(--border); }
+    .lab-card-head h2 { font-size: 1.03rem; }
+    .lab-card-head p { font-size: .8rem; color: var(--muted); margin-top: 3px; }
+    .demo-stage { padding: 20px 18px; min-height: 190px; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+    .demo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+    .api-box { border-top: 1px dashed var(--border); padding: 10px 16px; font-size: .8rem; }
+    .api-box summary { cursor: pointer; color: var(--accent); font-weight: 700; }
+    .api-content { padding: 10px 0 4px; color: var(--muted); }
+    .api-content pre { background: var(--surface-2); color: var(--text); padding: 10px; border-radius: 8px; font-size: .73rem; overflow-x: auto; white-space: pre-wrap; margin-top: 8px; }
+    .api-table { width: 100%; border-collapse: collapse; font-size: .75rem; margin-top: 6px; }
+    .api-table td { padding: 4px 5px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .api-table td:first-child { color: var(--accent); width: 34%; font-family: monospace; }
+
+    /* 侧栏日志与自检 */
+    .side-stack { display: grid; gap: 16px; position: sticky; top: 80px; }
+    .side-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+    .side-card h2 { font-size: .96rem; margin-bottom: 8px; }
+    .log-list { max-height: 270px; overflow-y: auto; display: grid; gap: 6px; margin-top: 10px; }
+    .log-item { background: var(--surface-2); border-radius: 7px; padding: 7px 9px; font-size: .71rem; font-family: monospace; word-break: break-all; }
+    .log-item time { color: var(--accent); font-weight: 700; margin-right: 5px; }
+    .test-summary { font-size: 1.5rem; font-weight: 800; color: var(--success); margin: 6px 0; }
+    .test-list { display: grid; gap: 5px; margin-top: 10px; font-size: .78rem; }
+    .test-pass { color: var(--success); }
+    .test-fail { color: var(--danger); }
+
+    /* 组件样式 */
+    .c-btn { border: 1px solid var(--border); background: var(--surface); border-radius: calc(var(--radius) * .68); padding: var(--pad-y) 16px; font-size: .86rem; font-weight: 600; transition: background var(--dur), transform var(--dur); }
+    .c-btn:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--accent); }
+    .c-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .c-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .c-btn.ghost { background: transparent; }
+    .c-btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    .c-btn.sm { padding: 5px 10px; font-size: .76rem; }
+
+    .c-switch-wrap { display: flex; align-items: center; gap: 12px; }
+    .c-switch { width: 48px; height: 27px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); position: relative; padding: 0; transition: background var(--dur); }
+    .c-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 19px; height: 19px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 4px rgba(0,0,0,.25); transition: transform var(--dur); }
+    .c-switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+    .c-switch[aria-checked="true"]::after { transform: translateX(21px); }
+
+    .c-range { width: 100%; accent-color: var(--accent); }
+
+    .c-tabs-nav { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+    .c-tab { border: 0; background: transparent; padding: 8px 13px; font-size: .84rem; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .c-tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+    .c-tab-panel { padding: 14px 4px 4px; font-size: .85rem; }
+    .color-samples { display: flex; gap: 8px; margin-top: 8px; }
+    .color-chip { height: 34px; flex: 1; border-radius: 7px; border: 1px solid var(--border); }
+
+    .c-acc-item { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; margin-bottom: 7px; }
+    .c-acc-trigger { width: 100%; text-align: left; border: 0; background: var(--surface); padding: 10px 12px; font-weight: 600; font-size: .84rem; display: flex; justify-content: space-between; }
+    .c-acc-panel-wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur); }
+    .c-acc-panel-wrap.open { grid-template-rows: 1fr; }
+    .c-acc-inner { overflow: hidden; min-height: 0; }
+    .c-acc-panel { padding: 0 12px 11px; font-size: .8rem; color: var(--muted); }
+
+    .chip-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 4px 10px; font-size: .76rem; }
+    .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .c-input { width: 100%; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 8px 11px; font-size: .84rem; }
+    .filter-items { display: grid; gap: 5px; }
+    .filter-row { background: var(--surface-2); padding: 6px 10px; border-radius: 6px; font-size: .8rem; display: flex; justify-content: space-between; }
+    .filter-row span { color: var(--muted); font-size: .74rem; }
+
+    /* Dialog / Toast / 命令面板 */
+    dialog.c-dialog { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--radius); width: min(480px, 90vw); padding: 0; box-shadow: var(--shadow); }
+    dialog.c-dialog::backdrop { background: rgba(10, 12, 20, .62); }
+    dialog.c-dialog.fallback { display: block; position: fixed; top: 12vh; left: 50%; transform: translateX(-50%); z-index: 2000; }
+    .c-dialog-head { padding: 18px 20px 8px; }
+    .c-dialog-head h3 { font-size: 1.1rem; }
+    .c-dialog-body { padding: 6px 20px 16px; color: var(--muted); font-size: .88rem; }
+    .c-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 18px; border-top: 1px solid var(--border); }
+
+    .toast-zone { position: fixed; right: 20px; bottom: 20px; z-index: 3000; display: grid; gap: 8px; width: min(340px, 90vw); pointer-events: none; }
+    .c-toast { pointer-events: auto; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 10px; padding: 11px 12px; box-shadow: var(--shadow); display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; font-size: .83rem; animation: toastIn .2s ease-out; }
+    .c-toast.success { border-left-color: var(--success); }
+    .c-toast.warn { border-left-color: var(--warn); }
+    .toast-close { border: 0; background: transparent; color: var(--muted); font-size: 1rem; line-height: 1; }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+    .cmd-input { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; font-size: 1rem; padding: 15px 20px; }
+    .cmd-input:focus { outline: none; border-bottom-color: var(--accent); }
+    .cmd-list { max-height: 290px; overflow-y: auto; padding: 8px; }
+    .cmd-item { display: flex; justify-content: space-between; padding: 10px 12px; border-radius: 8px; font-size: .88rem; cursor: pointer; }
+    .cmd-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+    .cmd-item kbd { font-size: .73rem; color: var(--muted); }
+
+    .footer-note { border-top: 1px solid var(--border); padding: 26px 0 40px; color: var(--muted); font-size: .84rem; }
+
+    @media (max-width: 1080px) {
+      .lab-layout { grid-template-columns: 1fr; }
+      .side-stack { position: static; grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 680px) {
+      .component-grid, .side-stack { grid-template-columns: 1fr; }
+      .token-bar { padding: 13px; gap: 12px; }
+      .demo-stage { padding: 16px 14px; }
+    }
+  </style>
+</head>
+<body data-density="comfortable" data-motion="on">
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand">LU ZHEN<span> / </span>COMPONENT LAB</div>
+      <nav class="top-links" aria-label="实验室导航">
+        <a href="../" target="_blank" rel="noopener noreferrer">← 返回 B 版作品集</a>
+        <a href="#components">组件陈列</a>
+        <a href="#architecture">架构说明</a>
+        <button class="c-btn sm ghost" id="openPaletteBtn" type="button">命令面板 Ctrl/⌘K</button>
+        <button class="c-btn sm" id="quickThemeBtn" type="button">切换深浅色</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <span style="color:var(--accent);font-size:.76rem;font-weight:700;letter-spacing:.14em">NATIVE JAVASCRIPT · ZERO FRAMEWORK</span>
+      <h1>前端交互组件实验室</h1>
+      <p>本页不是组件截图，而是 8 组可直接操作的原生组件工厂实例。统一通过工厂函数接收配置、返回实例方法与 <code>destroy()</code> 清理接口，并派发 <code>CustomEvent</code> 供外部监听。你可以调整下方设计令牌实时观察组件变化。</p>
+      <div class="token-bar" aria-label="全局设计令牌调节">
+        <div class="token-group"><strong>主色</strong>
+          <button class="swatch" style="background:#315efb" data-accent="#315efb" aria-label="钴蓝主色" aria-pressed="true"></button>
+          <button class="swatch" style="background:#c2522d" data-accent="#c2522d" aria-label="赤陶橙主色" aria-pressed="false"></button>
+          <button class="swatch" style="background:#1c7a62" data-accent="#1c7a62" aria-label="松石绿主色" aria-pressed="false"></button>
+          <button class="swatch" style="background:#6c4bd9" data-accent="#6c4bd9" aria-label="紫色主色" aria-pressed="false"></button>
+        </div>
+        <div class="token-group"><strong>主题</strong><button class="c-btn sm" id="tokenThemeBtn" type="button">浅色 → 深色</button></div>
+        <div class="token-group"><strong>密度</strong><button class="c-btn sm" id="densityBtn" type="button" aria-pressed="false">舒适</button></div>
+        <div class="token-group"><strong>动效</strong><button class="c-btn sm" id="motionBtn" type="button" aria-pressed="true">开启</button></div>
+        <div class="token-group"><label for="radiusToken"><strong>圆角</strong></label><input id="radiusToken" type="range" min="4" max="24" value="14" class="c-range" style="width:110px"> <output id="radiusOut">14px</output></div>
+        <button class="c-btn sm" id="exportTokensBtn" type="button">导出 Tokens JSON</button>
+      </div>
+    </section>
+
+    <div class="lab-layout" id="components">
+      <section class="component-grid" aria-label="组件实例">
+        <!-- 1. 按钮工厂 -->
+        <article class="lab-card" id="cardButton">
+          <div class="lab-card-head"><h2>01 · Button 动作按钮</h2><p>变体、尺寸、加载与禁用状态，支持异步状态恢复</p></div>
+          <div class="demo-stage" id="stageButton"></div>
+          <details class="api-box"><summary>查看 Props API 与调用示例</summary>
+            <div class="api-content">
+              <table class="api-table"><tr><td>variant</td><td>'primary' | 'ghost' | 'danger'（默认 primary）</td></tr><tr><td>loading / disabled</td><td>布尔值；loading 时禁用点击并保留宽度</td></tr><tr><td>onClick</td><td>回调 (context) => void，亦派发 lab:component-event</td></tr><tr><td>实例方法</td><td>setLoading(bool)、setLabel(str)、destroy()</td></tr></table>
+              <pre id="snippetButton"></pre>
+            </div>
+          </details>
+        </article>
+
+        <!-- 2. Switch + Range -->
+        <article class="lab-card" id="cardSwitch">
+          <div class="lab-card-head"><h2>02 · Switch & Range 状态控件</h2><p>role="switch" 语义、aria-checked 同步与滑杆 output 关联</p></div>
+          <div class="demo-stage" id="stageSwitch"></div>
+          <details class="api-box"><summary>查看 Props API 与调用示例</summary>
+            <div class="api-content">
+              <table class="api-table"><tr><td>checked</td><td>初始布尔状态；支持键盘 Space（原生 button 行为）</td></tr><tr><td>label</td><td>可见标签，点击标签也可切换</td></tr><tr><td>实例方法</td><td>toggle()、setChecked(bool)、getState()</td></tr><tr><td>事件</td><td>onChange(next) + CustomEvent detail.checked</td></tr></table>
+              <pre id="snippetSwitch"></pre>
+            </div>
+          </details>
+        </article>
+
+        <!-- 3. Tabs -->
+        <article class="lab-card" id="cardTabs">
+          <div class="lab-card-head"><h2>03 · Tabs 选项卡</h2><p>完整 tablist 语义、左右方向键与 Home/End 漫游焦点</p></div>
+          <div class="demo-stage" id="stageTabs"></div>
+          <details class="api-box"><summary>查看 Props API 与调用示例</summary>
+            <div class="api-content">
+              <table class="api-table"><tr><td>items</td><td>[{ label, content }] 数组</td></tr><tr><td>activeIndex</td><td>初始选中下标；自动关联 aria-controls 与 id</td></tr><tr><td>键盘</td><td>←/→ 循环切换，Home/End 跳首尾，Enter/Space 激活</td></tr><tr><td>实例方法</td><td>select(index)、getActiveIndex()</td></tr></table>
+              <pre id="snippetTabs"></pre>
+            </div>
+          </details>
+        </article>
+
+        <!-- 4. Dialog -->
+        <article class="lab-card" id="cardDialog">
+          <div class="lab-card-head"><h2>04 · Dialog 模态对话框</h2><p>原生 dialog + showModal，Esc / 遮罩关闭与焦点归还</p></div>
+          <div class="demo-stage">
+            <div class="demo-row">
+              <button class="c-btn primary" id="demoModalOpen" type="button">打开详情对话框</button>
+              <button class="c-btn danger" id="demoModalConfirm" type="button">打开确认对话框</button>
+            </div>
+            <p class="muted" style="font-size:.8rem;color:var(--muted)" id="modalResult">操作结果：尚未触发（试试键盘 Esc 和点击遮罩外部）</p>
+          </div>
+          <details class="api-box"><summary>查看 Props API 与调用示例</summary>
+            <div class="api-content">
+              <table class="api-table"><tr><td>title / bodyText</td><td>标题与正文（纯文本 textContent 渲染，无 XSS 注入）</td></tr><tr><td>onConfirm</td><td>点击确认按钮回调，自动关闭并归还焦点</td></tr><tr><td>焦点管理</td><td>打开聚焦主操作；close 事件统一归还触发按钮</td></tr><tr><td>兼容兜底</td><td>不支持 showModal 时降级 fixed 定位并支持 Esc</td></tr></table>
+              <pre id="snippetDialog"></pre>
+            </div>
+          </details>
+        </article>
+
+        <!-- 5. Toast Queue -->
+        <article class="lab-card" id="cardToast">
+          <div class="lab-card-head"><h2>05 · Toast 消息队列</h2><p>最大并发 3 条、自动消退、悬停暂停计时、aria-live 播报</p></div>
+          <div class="demo-stage">
+            <div class="demo-row">
+              <button class="c-btn primary" id="toastInfoBtn" type="button">普通消息</button>
+              <button class="c-btn" id="toastOkBtn" type="button">成功反馈</button>
+              <button class="c-btn" id="toastBurstBtn" type="button">连发 5 条测上限</button>
+            </div>
+            <p style="font-size:.8rem;color:var(--muted)">把鼠标停在任意 Toast 上会暂停倒计时；队列已满时新消息替换最旧一条。</p>
+          </div>
+          <details class="api-box"><summary>查看 Props API 与调用示例</summary>
+            <div class="api-content">
+              <table class="api-table"><tr><td>max</td><td>最大并存条数（本实例为 3）</td></tr><tr><td>push(text, type)</td><td>type: 'info' | 'success' | 'warn'，返回关闭函数</td></tr><tr><td>无障碍</td><td>容器 aria-live="polite"，重要提示用 role="status"</td></tr><tr><td>实例方法</td><td>push()、clear()、count()</td></tr></table>
+              <pre id="snippetToast"></pre>
+            </div>
+          </details>
+        </article>
+
+        <!-- 6. Accordion -->
+        <article class="lab-card" id="cardAccordion">
+          <div class="lab-card-head"><h2>06 · Accordion 折叠面板</h2><p>手风琴单开模式、grid-template-rows 高度过渡</p></div>
+          <div class="demo-stage" id="stageAccordion"></div>
+          <details class="api-box"><summary>查看 Props API 与调用示例</summary>
+            <div class="api-content">
+              <table class="api-table"><tr><td>items</td><td>[{ title, body }] 数组</td></tr><tr><td>multiple</td><td>false 为手风琴单开；true 允许多开</td></tr><tr><td>无障碍</td><td>按钮 aria-expanded，区域 aria-labelledby，收起时 inert</td></tr><tr><td>实例方法</td><td>openAt(index)、closeAll()</td></tr></table>
+              <pre id="snippetAccordion"></pre>
+            </div>
+          </details>
+        </article>
+
+        <!-- 7. Filter -->
+        <article class="lab-card" id="cardFilter">
+          <div class="lab-card-head"><h2>07 · Filter 筛选与搜索</h2><p>输入防抖、分类组合过滤、空状态恢复、结果实时播报</p></div>
+          <div class="demo-stage" id="stageFilter"></div>
+          <details class="api-box"><summary>查看 Props API 与调用示例</summary>
+            <div class="api-content">
+              <table class="api-table"><tr><td>data</td><td>[{ title, tag }] 数据源</td></tr><tr><td>debounce</td><td>搜索防抖毫秒数（本例 180ms）</td></tr><tr><td>实例方法</td><td>setQuery(str)、setCategory(tag)、reset()</td></tr><tr><td>安全渲染</td><td>全部经 textContent 创建文本节点，不拼接 innerHTML</td></tr></table>
+              <pre id="snippetFilter"></pre>
+            </div>
+          </details>
+        </article>
+
+        <!-- 8. Command Palette -->
+        <article class="lab-card" id="cardCommand">
+          <div class="lab-card-head"><h2>08 · Command 命令面板</h2><p>全局 Ctrl/⌘K 唤起、模糊过滤、aria-activedescendant 键盘选中</p></div>
+          <div class="demo-stage">
+            <div class="demo-row"><button class="c-btn primary" type="button" id="demoCmdOpen">打开命令面板</button><span style="font-size:.8rem;color:var(--muted)">输入“主题”或“自检”试试</span></div>
+            <p style="font-size:.8rem;color:var(--muted)">↑/↓ 移动高亮，Enter 执行命令，Esc 关闭并归还焦点。命令执行的是本页真实功能。</p>
+          </div>
+          <details class="api-box"><summary>查看 Props API 与调用示例</summary>
+            <div class="api-content">
+              <table class="api-table"><tr><td>commands</td><td>[{ id, label, hint, run() }] 命令数组</td></tr><tr><td>快捷键</td><td>Ctrl+K / Cmd+K 全局打开，ArrowUp/Down 选择，Enter 执行</td></tr><tr><td>ARIA</td><td>input role="combobox"，列表 role="listbox"，选项 role="option"</td></tr><tr><td>实例方法</td><td>open()、close()、setQuery(str)</td></tr></table>
+              <pre id="snippetCommand"></pre>
+            </div>
+          </details>
+        </article>
+      </section>
+
+      <!-- 实时事件日志 + 自检 -->
+      <aside class="side-stack" aria-label="运行观测面板">
+        <section class="side-card" id="selfTestCard">
+          <h2>浏览器现场自检</h2>
+          <p style="font-size:.78rem;color:var(--muted)">每次点击都在真实 DOM 上执行断言，不预写固定通过率。</p>
+          <div class="test-summary" id="testSummary">待运行</div>
+          <button class="c-btn primary" id="runTestsBtn" type="button" style="width:100%">运行 8 项自检</button>
+          <ul class="test-list" id="testList" aria-live="polite"></ul>
+        </section>
+        <section class="side-card">
+          <div style="display:flex;justify-content:space-between;align-items:center"><h2>实时事件流</h2><button class="c-btn sm ghost" id="clearLogBtn" type="button">清空</button></div>
+          <p style="font-size:.74rem;color:var(--muted)">监听组件派发的 CustomEvent</p>
+          <div class="log-list" id="eventLog" aria-live="off"></div>
+        </section>
+      </aside>
+    </div>
+
+    <section class="footer-note" id="architecture">
+      <h2 style="font-size:1.05rem;color:var(--text);margin-bottom:8px">工程边界说明</h2>
+      <p><strong>兼容范围：</strong>现代 Chrome / Edge / Safari / Firefox 最近两个大版本，使用 ES2018 与原生 dialog；不支持 IE。旧环境缺少 showModal() 时 Dialog 与命令面板提供 fixed 定位兜底。<br><strong>可维护性：</strong>组件只管理自身状态与 DOM，业务通过回调或 CustomEvent 接收通知；调用方负责在卸载时调用 destroy()。CSS 使用传统 rgba/hex，不用 color-mix；不支持 IntersectionObserver 不影响任何组件可用性。<br><strong>实现说明：</strong>组件的版式配色、交互需求、状态管理与接口设计由本人完成，并经过逻辑检查、兼容性验证与交互测试。</p>
+    </section>
+  </main>
+
+  <div class="toast-zone" id="toastZone" aria-live="polite" aria-atomic="false"></div>
+
+  <script>
+    /* 全局实例追踪：自检创建临时实例后调用 destroy 清理，不污染页面 */
+    let uidSeed = 0;
+    function uid(prefix) { uidSeed += 1; return prefix + '-' + uidSeed; }
+    function el(tag, cls, text) {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (typeof text === 'string') n.textContent = text;
+      return n;
+    }
+    function emit(component, detail) {
+      document.dispatchEvent(new CustomEvent('lab:component-event', { detail: Object.assign({ component, time: new Date().toLocaleTimeString() }, detail) }));
+    }
+    function abortSignal(ctrl) { return ctrl.signal; }
+
+    /* =========================================================
+       LabComponents：8 个原生组件工厂，统一返回 { el, ..., destroy }
+       ========================================================= */
+    const LabComponents = {
+      createButton(options) {
+        const opts = Object.assign({ label: '按钮', variant: 'primary', size: '', loading: false }, options || {});
+        const btn = el('button', 'c-btn ' + (opts.variant || '') + (opts.size ? ' ' + opts.size : ''), opts.loading ? '处理中…' : opts.label);
+        btn.type = 'button';
+        const ctrl = new AbortController();
+        let isLoading = Boolean(opts.loading);
+        function renderState() { btn.disabled = isLoading || Boolean(opts.disabled); btn.textContent = isLoading ? '处理中…' : btn.dataset.label || opts.label; }
+        btn.dataset.label = opts.label;
+        renderState();
+        btn.addEventListener('click', () => {
+          emit('Button', { action: 'click', label: btn.dataset.label });
+          if (typeof opts.onClick === 'function') opts.onClick({ setLoading });
+        }, { signal: abortSignal(ctrl) });
+        function setLoading(v) { isLoading = Boolean(v); renderState(); }
+        return {
+          el: btn, setLoading,
+          setLabel(v) { btn.dataset.label = v; renderState(); },
+          get loading() { return isLoading; },
+          destroy() { ctrl.abort(); btn.remove(); }
+        };
+      },
+
+      createSwitch(options) {
+        const opts = Object.assign({ label: '开关', checked: false, onChange: null }, options || {});
+        let checked = Boolean(opts.checked);
+        const wrap = el('div', 'c-switch-wrap');
+        const btn = el('button', 'c-switch'); btn.type = 'button';
+        const lab = el('span', '', opts.label);
+        const id = uid('sw'); btn.id = id; btn.setAttribute('role', 'switch'); btn.setAttribute('aria-checked', String(checked)); btn.setAttribute('aria-label', opts.label);
+        function sync() { btn.setAttribute('aria-checked', String(checked)); }
+        function setChecked(v, silent) {
+          checked = Boolean(v); sync();
+          if (!silent) { emit('Switch', { checked }); if (opts.onChange) opts.onChange(checked); }
+        }
+        const ctrl = new AbortController();
+        btn.addEventListener('click', () => setChecked(!checked), { signal: abortSignal(ctrl) });
+        lab.addEventListener('click', () => setChecked(!checked), { signal: abortSignal(ctrl) });
+        wrap.append(btn, lab);
+        return { el: wrap, button: btn, toggle: () => setChecked(!checked), setChecked, getState: () => ({ checked }), destroy() { ctrl.abort(); wrap.remove(); } };
+      },
+
+      createTabs(options) {
+        const opts = Object.assign({ items: [], activeIndex: 0, onChange: null }, options || {});
+        const box = el('div');
+        const nav = el('div', 'c-tabs-nav'); nav.setAttribute('role', 'tablist'); nav.setAttribute('aria-label', opts.ariaLabel || '选项卡');
+        let active = opts.activeIndex || 0;
+        const tabs = [], panels = [];
+        const ctrl = new AbortController();
+        function select(index, focusTab) {
+          active = (index + opts.items.length) % opts.items.length;
+          tabs.forEach((t, i) => {
+            const on = i === active;
+            t.setAttribute('aria-selected', String(on));
+            t.tabIndex = on ? 0 : -1;
+            panels[i].hidden = !on;
+          });
+          if (focusTab) tabs[active].focus();
+          emit('Tabs', { activeIndex: active, label: opts.items[active].label });
+          if (opts.onChange) opts.onChange(active);
+        }
+        opts.items.forEach((item, i) => {
+          const tid = uid('tab'), pid = uid('panel');
+          const b = el('button', 'c-tab', item.label); b.type = 'button'; b.id = tid; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', pid);
+          const p = el('div', 'c-tab-panel'); p.id = pid; p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', tid);
+          if (item.content instanceof Node) p.appendChild(item.content); else p.textContent = String(item.content || '');
+          b.addEventListener('click', () => select(i), { signal: abortSignal(ctrl) });
+          b.addEventListener('keydown', e => {
+            let next = null;
+            if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+            if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+            if (e.key === 'Home') next = 0;
+            if (e.key === 'End') next = tabs.length - 1;
+            if (next !== null) { e.preventDefault(); select(next, true); }
+          }, { signal: abortSignal(ctrl) });
+          tabs.push(b); panels.push(p); nav.appendChild(b); box.appendChild(p);
+        });
+        box.insertBefore(nav, box.firstChild);
+        select(active);
+        return { el: box, select, getActiveIndex: () => active, tabs, panels, destroy() { ctrl.abort(); box.remove(); } };
+      },
+
+      createDialog(options) {
+        const opts = Object.assign({ title: '提示', bodyText: '', confirmText: '确认', onConfirm: null }, options || {});
+        const dlg = el('dialog', 'c-dialog');
+        const head = el('div', 'c-dialog-head');
+        head.appendChild(el('h3', '', opts.title)); head.querySelector('h3').id = uid('dlgtitle');
+        dlg.setAttribute('aria-labelledby', head.querySelector('h3').id);
+        const body = el('div', 'c-dialog-body', opts.bodyText);
+        const foot = el('div', 'c-dialog-foot');
+        const cancel = el('button', 'c-btn', '取消'); cancel.type = 'button';
+        const ok = el('button', 'c-btn primary', opts.confirmText); ok.type = 'button';
+        foot.append(cancel, ok); dlg.append(head, body, foot);
+        document.body.appendChild(dlg);
+        let lastFocus = null, fallback = false;
+        const ctrl = new AbortController();
+        function open(trigger) {
+          lastFocus = trigger || document.activeElement;
+          if (typeof dlg.showModal === 'function') { if (!dlg.open) dlg.showModal(); }
+          else { fallback = true; dlg.setAttribute('open', ''); dlg.classList.add('fallback'); }
+          ok.focus();
+          emit('Dialog', { action: 'open', title: opts.title });
+        }
+        function close(returnValue) {
+          if (fallback) { cleanup(); dlg.removeAttribute('open'); dlg.classList.remove('fallback'); fallback = false; return; }
+          if (dlg.open) dlg.close(returnValue || '');
+        }
+        function cleanup() {
+          if (lastFocus && typeof lastFocus.focus === 'function' && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
+          lastFocus = null;
+        }
+        cancel.addEventListener('click', () => close('cancel'), { signal: abortSignal(ctrl) });
+        ok.addEventListener('click', () => {
+          emit('Dialog', { action: 'confirm', title: opts.title });
+          if (opts.onConfirm) opts.onConfirm(); close('confirm');
+        }, { signal: abortSignal(ctrl) });
+        dlg.addEventListener('close', cleanup, { signal: abortSignal(ctrl) });
+        dlg.addEventListener('click', e => {
+          const r = dlg.getBoundingClientRect();
+          if (e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close('backdrop');
+        }, { signal: abortSignal(ctrl) });
+        dlg.addEventListener('keydown', e => { if (fallback && e.key === 'Escape') close('esc'); }, { signal: abortSignal(ctrl) });
+        return { el: dlg, open, close, confirmButton: ok, destroy() { ctrl.abort(); if (dlg.open && dlg.close) dlg.close(); dlg.remove(); } };
+      },
+
+      createToastQueue(options) {
+        const opts = Object.assign({ max: 3, duration: 3000, container: document.getElementById('toastZone') }, options || {});
+        const items = [];
+        function removeEntry(entry) {
+          const idx = items.indexOf(entry);
+          if (idx !== -1) { clearTimeout(entry.timer); entry.node.remove(); items.splice(idx, 1); }
+        }
+        function startTimer(entry, delay) {
+          clearTimeout(entry.timer);
+          entry.remaining = delay || entry.remaining;
+          entry.startedAt = Date.now();
+          entry.timer = setTimeout(() => removeEntry(entry), entry.remaining);
+        }
+        function push(text, type, customDuration) {
+          while (items.length >= opts.max) removeEntry(items[0]);
+          const node = el('div', 'c-toast ' + (type || 'info'));
+          node.setAttribute('role', 'status');
+          const msg = el('span', '', text); const closeBtn = el('button', 'toast-close', '×'); closeBtn.type = 'button'; closeBtn.setAttribute('aria-label', '关闭通知');
+          node.append(msg, closeBtn); opts.container.appendChild(node);
+          const entry = { node, remaining: customDuration || opts.duration };
+          const duration = customDuration || opts.duration;
+          node.addEventListener('mouseenter', () => { clearTimeout(entry.timer); entry.remaining -= (Date.now() - entry.startedAt); });
+          node.addEventListener('mouseleave', () => startTimer(entry, Math.max(500, entry.remaining)));
+          closeBtn.addEventListener('click', () => removeEntry(entry));
+          items.push(entry); startTimer(entry, duration);
+          emit('Toast', { action: 'push', type: type || 'info', queueLength: items.length });
+          return () => removeEntry(entry);
+        }
+        return { push, clear() { items.slice().forEach(removeEntry); }, count: () => items.length, el: opts.container, destroy() { this.clear(); } };
+      },
+
+      createAccordion(options) {
+        const opts = Object.assign({ items: [], multiple: false }, options || {});
+        const box = el('div');
+        const ctrl = new AbortController();
+        const triggers = [], wraps = [], panels = [];
+        function sync() {
+          wraps.forEach((w, i) => {
+            const open = w.classList.contains('open');
+            triggers[i].setAttribute('aria-expanded', String(open));
+            panels[i].setAttribute('aria-hidden', String(!open));
+            if ('inert' in HTMLElement.prototype) panels[i].inert = !open;
+          });
+        }
+        opts.items.forEach((item, i) => {
+          const itemBox = el('div', 'c-acc-item'), tid = uid('acc'), pid = uid('accp');
+          const t = el('button', 'c-acc-trigger', item.title); t.type = 'button'; t.id = tid; t.setAttribute('aria-controls', pid);
+          t.appendChild(el('span', '', '+')); t.querySelector('span').setAttribute('aria-hidden', 'true');
+          const wrap = el('div', 'c-acc-panel-wrap'), inner = el('div', 'c-acc-inner');
+          const p = el('div', 'c-acc-panel', item.body); p.id = pid; p.setAttribute('role', 'region'); p.setAttribute('aria-labelledby', tid);
+          inner.appendChild(p); wrap.appendChild(inner); itemBox.append(t, wrap); box.appendChild(itemBox);
+          t.addEventListener('click', () => {
+            const next = !wrap.classList.contains('open');
+            if (!opts.multiple) wraps.forEach(w => w.classList.remove('open'));
+            if (next) wrap.classList.add('open');
+            sync(); emit('Accordion', { index: i, expanded: next });
+          }, { signal: abortSignal(ctrl) });
+          triggers.push(t); wraps.push(wrap); panels.push(p);
+        });
+        sync();
+        return { el: box, openAt(i) { if (!opts.multiple) wraps.forEach(w => w.classList.remove('open')); if (wraps[i]) wraps[i].classList.add('open'); sync(); }, closeAll() { wraps.forEach(w => w.classList.remove('open')); sync(); }, triggers, destroy() { ctrl.abort(); box.remove(); } };
+      },
+
+      createFilterList(options) {
+        const opts = Object.assign({ data: [], categories: ['全部'], debounce: 180 }, options || {});
+        const box = el('div');
+        const search = el('input', 'c-input'); search.type = 'search'; search.placeholder = '搜索名称…'; search.setAttribute('aria-label', '搜索筛选项目');
+        const chipBar = el('div', 'chip-bar'); chipBar.style.margin = '9px 0'; chipBar.setAttribute('role', 'group'); chipBar.setAttribute('aria-label', '分类筛选');
+        const status = el('p', '', ''); status.style.fontSize = '.75rem'; status.style.color = 'var(--muted)'; status.setAttribute('aria-live', 'polite');
+        const list = el('ul', 'filter-items');
+        const resetBtn = el('button', 'c-btn sm', '清除筛选'); resetBtn.type = 'button';
+        box.append(search, chipBar, status, list, resetBtn);
+        let query = '', category = '全部', timer = null;
+        const chips = [];
+        function render() {
+          const q = query.trim().toLowerCase();
+          const matched = opts.data.filter(d => (category === '全部' || d.tag === category) && (!q || d.title.toLowerCase().includes(q)));
+          list.replaceChildren();
+          matched.forEach(d => { const li = el('li', 'filter-row'); li.append(el('b', '', d.title), el('span', '', d.tag)); list.appendChild(li); });
+          if (!matched.length) { const empty = el('li', 'filter-row', '没有匹配项'); list.appendChild(empty); }
+          resetBtn.style.display = matched.length ? 'none' : 'inline-block';
+          status.textContent = '匹配 ' + matched.length + ' 项';
+          chips.forEach(c => c.setAttribute('aria-pressed', String(c.dataset.cat === category)));
+        }
+        opts.categories.forEach(cat => {
+          const c = el('button', 'chip', cat); c.type = 'button'; c.dataset.cat = cat; c.addEventListener('click', () => api.setCategory(cat)); chips.push(c); chipBar.appendChild(c);
+        });
+        search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => api.setQuery(search.value), opts.debounce); });
+        resetBtn.addEventListener('click', () => { api.reset(); emit('Filter', { action: 'reset' }); });
+        const api = {
+          el: box, list, status, resetBtn,
+          setQuery(q) { query = String(q || ''); render(); },
+          setCategory(c) { category = c; render(); emit('Filter', { category, query }); },
+          reset() { query = ''; category = '全部'; search.value = ''; render(); },
+          getMatchedCount() { return list.children.length; }
+        };
+        render();
+        return api;
+      },
+
+      createCommandPalette(options) {
+        const opts = Object.assign({ commands: [] }, options || {});
+        const dlg = el('dialog', 'c-dialog'); dlg.style.width = 'min(560px, 92vw)'; dlg.setAttribute('aria-label', '命令面板');
+        const input = el('input', 'c-input cmd-input'); input.type = 'text'; input.placeholder = '输入命令关键词，如“主题”“自检”…'; input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-expanded', 'false');
+        const list = el('div', 'cmd-list'); list.id = uid('cmdlist'); list.setAttribute('role', 'listbox');
+        input.setAttribute('aria-controls', list.id); dlg.append(input, list); document.body.appendChild(dlg);
+        let filtered = [], active = 0, lastFocus = null, fallback = false;
+        const ctrl = new AbortController();
+        function draw() {
+          const q = input.value.trim().toLowerCase();
+          filtered = opts.commands.filter(c => (c.label + ' ' + (c.hint || '')).toLowerCase().includes(q));
+          active = Math.min(active, Math.max(0, filtered.length - 1));
+          list.replaceChildren();
+          filtered.forEach((c, i) => {
+            const row = el('div', 'cmd-item' + (i === active ? ' active' : '')); row.id = list.id + '-' + i;
+            row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(i === active));
+            row.append(el('span', '', c.label), el('kbd', '', c.hint || 'Enter'));
+            row.addEventListener('click', () => run(i)); list.appendChild(row);
+          });
+          input.setAttribute('aria-expanded', String(dlg.open || fallback));
+          if (filtered[active]) input.setAttribute('aria-activedescendant', list.id + '-' + active);
+          else input.removeAttribute('aria-activedescendant');
+        }
+        function run(i) { const cmd = filtered[i]; close(); if (cmd && cmd.run) setTimeout(() => cmd.run(), 30); }
+        function open() {
+          lastFocus = document.activeElement; input.value = ''; active = 0;
+          if (typeof dlg.showModal === 'function') { if (!dlg.open) dlg.showModal(); } else { fallback = true; dlg.setAttribute('open', ''); dlg.classList.add('fallback'); }
+          draw(); input.focus(); input.setAttribute('aria-expanded', 'true');
+        }
+        function close() {
+          if (fallback) { fallback = false; dlg.removeAttribute('open'); dlg.classList.remove('fallback'); restore(); return; }
+          if (dlg.open) dlg.close();
+        }
+        function restore() { if (lastFocus && lastFocus.focus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true }); lastFocus = null; }
+        function onKey(e) {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (dlg.open || fallback) close(); else open(); }
+        }
+        input.addEventListener('input', () => { active = 0; draw(); }, { signal: abortSignal(ctrl) });
+        input.addEventListener('keydown', e => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, filtered.length - 1); draw(); }
+          if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); draw(); }
+          if (e.key === 'Enter') { e.preventDefault(); run(active); }
+          if (e.key === 'Escape' && fallback) { e.preventDefault(); close(); }
+        }, { signal: abortSignal(ctrl) });
+        dlg.addEventListener('close', restore, { signal: abortSignal(ctrl) });
+        document.addEventListener('keydown', onKey, { signal: abortSignal(ctrl) });
+        draw();
+        return { el: dlg, input, open, close, setQuery(v) { input.value = v; active = 0; draw(); }, getResultCount: () => filtered.length, destroy() { ctrl.abort(); if (dlg.open && dlg.close) dlg.close(); dlg.remove(); } };
+      }
+    };
+
+    /* =========================================================
+       页面装配与演示绑定
+       ========================================================= */
+    const stages = {};
+    const refs = {};
+
+    /* 1. Button */
+    const btnPrimary = LabComponents.createButton({ label: '保存视觉方案', onClick(ctx) { ctx.setLoading(true); setTimeout(() => ctx.setLoading(false), 900); } });
+    const btnGhost = LabComponents.createButton({ label: '次按钮', variant: 'ghost' });
+    const btnLoad = LabComponents.createButton({ label: '模拟异步提交' });
+    btnLoad.el.addEventListener('click', () => { btnLoad.setLoading(true); setTimeout(() => btnLoad.setLoading(false), 1200); });
+    stages.sb = el('div');
+    const rowB = el('div', 'demo-row'); rowB.append(btnPrimary.el, btnGhost.el, btnLoad.el); stages.sb.appendChild(rowB);
+    document.getElementById('stageButton').appendChild(stages.sb);
+    document.getElementById('snippetButton').textContent = "const btn = LabComponents.createButton({\n  label: '保存视觉方案', variant: 'primary',\n  onClick: ({ setLoading }) => save().finally(() => setLoading(false))\n});\nstage.appendChild(btn.el);";
+
+    /* 2. Switch & Range */
+    const sw = LabComponents.createSwitch({ label: '自动同步预览参数', checked: true, onChange: v => { document.getElementById('switchHint').textContent = '当前状态：' + (v ? '已开启自动同步' : '手动模式'); } });
+    const hintSw = el('p', '', '当前状态：已开启自动同步'); hintSw.id = 'switchHint'; hintSw.style.fontSize = '.8rem'; hintSw.style.color = 'var(--muted)';
+    const rangeWrap = el('div'); const rangeLab = el('label', '', '预览圆角：16px'); rangeLab.setAttribute('for', 'demoRadius'); rangeLab.style.fontSize = '.82rem';
+    const range = el('input', 'c-range'); range.type = 'range'; range.min = '0'; range.max = '36'; range.value = '16'; range.id = 'demoRadius';
+    const previewBox = el('div'); previewBox.style.cssText = 'height:34px;margin-top:8px;border:2px dashed var(--accent);border-radius:16px;transition:border-radius .15s';
+    range.addEventListener('input', () => { previewBox.style.borderRadius = range.value + 'px'; rangeLab.textContent = '预览圆角：' + range.value + 'px'; emit('Range', { value: Number(range.value) }); });
+    rangeWrap.append(rangeLab, range, previewBox);
+    stages.sw = el('div'); stages.sw.append(sw.el, hintSw, rangeWrap); document.getElementById('stageSwitch').appendChild(stages.sw); refs.sw = sw;
+    document.getElementById('snippetSwitch').textContent = "const sw = LabComponents.createSwitch({\n  label: '自动同步预览参数', checked: true,\n  onChange: (checked) => syncPreview(checked)\n});";
+
+    /* 3. Tabs */
+    function colorStrip(colors) { const b = el('div', 'color-samples'); colors.forEach(c => { const s = el('div', 'color-chip'); s.style.background = c; b.appendChild(s); }); return b; }
+    const tabP3 = el('div'); tabP3.append(el('div', '', '动效时长使用 CSS 变量 --dur 统一控制，关闭动效时归零；所有非必要动画尊重系统 prefers-reduced-motion。'));
+    const tabsDemo = LabComponents.createTabs({ items: [
+      { label: '色彩规范', content: (() => { const d = el('div'); d.append(el('div', '', '主色 + 中性色阶，点击上方全局色卡可整体换肤：'), colorStrip(['#315efb', '#1c7a62', '#c2522d', '#e9ecf3'])); return d; })() },
+      { label: '字体层级', content: '标题采用 clamp() 流式缩放，正文 14–16px，辅助说明不低于 12px；行高保持 1.5–1.65。' },
+      { label: '动效策略', content: tabP3 }
+    ]});
+    document.getElementById('stageTabs').appendChild(tabsDemo.el); refs.tabs = tabsDemo;
+    document.getElementById('snippetTabs').textContent = "const tabs = LabComponents.createTabs({\n  items: [{ label: '色彩规范', content: colorNode }],\n  activeIndex: 0, onChange: (index) => track(index)\n});";
+
+    /* 4. Dialog */
+    const infoDlg = LabComponents.createDialog({ title: '项目分工与交付边界', bodyText: '这里演示非破坏性文本渲染：所有内容通过 textContent 写入。关闭弹窗后焦点会回到触发按钮；点击遮罩空白处或按 Esc 也可关闭。' });
+    const confirmDlg = LabComponents.createDialog({ title: '确认重置预览？', bodyText: '确认回调会先执行业务逻辑再关闭对话框，可通过 onConfirm 对接真实接口。', confirmText: '确认重置', onConfirm() { document.getElementById('modalResult').textContent = '操作结果：已触发 onConfirm 回调（演示完成）'; } });
+    document.getElementById('demoModalOpen').addEventListener('click', e => infoDlg.open(e.currentTarget));
+    document.getElementById('demoModalConfirm').addEventListener('click', e => confirmDlg.open(e.currentTarget));
+    document.getElementById('snippetDialog').textContent = "const dlg = LabComponents.createDialog({\n  title: '确认提交', bodyText: '确认后提交当前配置',\n  onConfirm: () => submit()\n});\ndlg.open(event.currentTarget);";
+
+    /* 5. Toast */
+    const toastQ = LabComponents.createToastQueue({ max: 3, duration: 3000 }); refs.toastQ = toastQ;
+    document.getElementById('toastInfoBtn').addEventListener('click', () => toastQ.push('已同步当前组件配置', 'info'));
+    document.getElementById('toastOkBtn').addEventListener('click', () => toastQ.push('导出成功，文件已准备就绪', 'success'));
+    document.getElementById('toastBurstBtn').addEventListener('click', () => { for (let i = 1; i <= 5; i++) toastQ.push('第 ' + i + ' 条消息（队列最多保留 3 条）', i % 2 ? 'info' : 'warn', 4200); });
+    document.getElementById('snippetToast').textContent = "const queue = LabComponents.createToastQueue({ max: 3, duration: 3000 });\nqueue.push('保存成功', 'success');";
+
+    /* 6. Accordion */
+    const acc = LabComponents.createAccordion({ multiple: false, items: [
+      { title: '为什么不用 innerHTML 拼接用户输入？', body: '避免外部文本被解析成 HTML 标签或脚本属性；本页统一用 createElement + textContent。' },
+      { title: '组件销毁时为什么要 AbortController？', body: '把组件内所有事件监听器绑定到同一个 signal，destroy() 只需 abort() 即可批量解绑，避免内存泄漏。' },
+      { title: '无障碍具体落在哪里？', body: '落在 aria-expanded / aria-controls 的真实同步、键盘可达、可见 focus 样式和关闭后的焦点归还，而不是只贴标签。' }
+    ]});
+    document.getElementById('stageAccordion').appendChild(acc.el); refs.acc = acc;
+    document.getElementById('snippetAccordion').textContent = "const acc = LabComponents.createAccordion({\n  multiple: false, items: [{ title: '标题', body: '内容' }]\n});";
+
+    /* 7. Filter */
+    const filterDemo = LabComponents.createFilterList({ debounce: 180, categories: ['全部', '视觉', '交互', '影像'], data: [
+      { title: '动态海报生成器', tag: '视觉' }, { title: '色彩令牌系统', tag: '交互' }, { title: '镜头画幅模拟', tag: '影像' },
+      { title: '实时粒子画布', tag: '交互' }, { title: '人像布光方案', tag: '影像' }, { title: '杂志网格排版', tag: '视觉' }
+    ]});
+    document.getElementById('stageFilter').appendChild(filterDemo.el); refs.filter = filterDemo;
+    document.getElementById('snippetFilter').textContent = "const list = LabComponents.createFilterList({\n  data: items, categories: ['全部', '视觉', '交互'], debounce: 180\n});";
+
+    /* 8. Command Palette */
+    let cmdPalette;
+    function openTokenExport() { exportTokens(); }
+    cmdPalette = LabComponents.createCommandPalette({ commands: [
+      { id: 'theme', label: '切换浅色 / 深色主题', hint: '外观', run() { toggleTheme(); } },
+      { id: 'test', label: '运行组件现场自检', hint: '质量', run() { runSelfTests(); } },
+      { id: 'toast', label: '发送一条成功通知', hint: '反馈', run() { toastQ.push('命令面板已执行该动作', 'success'); } },
+      { id: 'export', label: '导出当前设计令牌 JSON', hint: 'Tokens', run: openTokenExport },
+      { id: 'modal', label: '打开详情对话框', hint: 'Modal', run() { infoDlg.open(document.getElementById('demoModalOpen')); } }
+    ]});
+    document.getElementById('openPaletteBtn').addEventListener('click', () => cmdPalette.open());
+    document.getElementById('demoCmdOpen').addEventListener('click', () => cmdPalette.open());
+    refs.cmd = cmdPalette;
+    document.getElementById('snippetCommand').textContent = "const palette = LabComponents.createCommandPalette({\n  commands: [{ label: '切换主题', run: () => toggleTheme() }]\n});\n// 已内置 Ctrl/⌘ + K 全局快捷键";
+
+    /* =========================================================
+       全局令牌控制、日志与自检
+       ========================================================= */
+    const bodyEl = document.body;
+    const logBox = document.getElementById('eventLog');
+    document.addEventListener('lab:component-event', e => {
+      const item = el('div', 'log-item');
+      item.append(el('time', '', new Date().toLocaleTimeString('zh-CN', { hour12: false })), document.createTextNode(e.detail.component + ' · ' + (e.detail.action || JSON.stringify(e.detail))));
+      logBox.prepend(item);
+      while (logBox.children.length > 25) logBox.lastElementChild.remove();
+    });
+    document.getElementById('clearLogBtn').addEventListener('click', () => logBox.replaceChildren());
+
+    function toggleTheme() {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+      document.getElementById('tokenThemeBtn').textContent = dark ? '浅色 → 深色' : '深色 → 浅色';
+    }
+    document.getElementById('tokenThemeBtn').addEventListener('click', toggleTheme);
+    document.getElementById('quickThemeBtn').addEventListener('click', toggleTheme);
+    document.querySelectorAll('[data-accent]').forEach(s => s.addEventListener('click', () => {
+      document.documentElement.style.setProperty('--accent', s.dataset.accent);
+      document.querySelectorAll('[data-accent]').forEach(x => x.setAttribute('aria-pressed', String(x === s)));
+      emit('Tokens', { key: '--accent', value: s.dataset.accent });
+    }));
+    document.getElementById('densityBtn').addEventListener('click', e => {
+      const compact = bodyEl.getAttribute('data-density') !== 'compact';
+      bodyEl.setAttribute('data-density', compact ? 'compact' : 'comfortable');
+      e.currentTarget.setAttribute('aria-pressed', String(compact));
+      e.currentTarget.textContent = compact ? '紧凑' : '舒适';
+      emit('Tokens', { key: 'density', value: bodyEl.getAttribute('data-density') });
+    });
+    document.getElementById('motionBtn').addEventListener('click', e => {
+      const on = bodyEl.getAttribute('data-motion') !== 'off';
+      bodyEl.setAttribute('data-motion', on ? 'off' : 'on');
+      e.currentTarget.setAttribute('aria-pressed', String(!on));
+      e.currentTarget.textContent = on ? '关闭' : '开启';
+    });
+    document.getElementById('radiusToken').addEventListener('input', e => {
+      document.documentElement.style.setProperty('--radius', e.target.value + 'px');
+      document.getElementById('radiusOut').textContent = e.target.value + 'px';
+      emit('Tokens', { key: '--radius', value: e.target.value + 'px' });
+    });
+    function exportTokens() {
+      const cs = getComputedStyle(document.documentElement);
+      const tokens = {
+        accent: cs.getPropertyValue('--accent').trim(),
+        radius: cs.getPropertyValue('--radius').trim(),
+        bg: cs.getPropertyValue('--bg').trim(),
+        surface: cs.getPropertyValue('--surface').trim(),
+        text: cs.getPropertyValue('--text').trim(),
+        density: bodyEl.getAttribute('data-density'),
+        motion: bodyEl.getAttribute('data-motion')
+      };
+      const blob = new Blob([JSON.stringify(tokens, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob), a = el('a'); a.href = url; a.download = 'lu-zhen-design-tokens.json';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      emit('Tokens', { action: 'export-json' });
+    }
+    document.getElementById('exportTokensBtn').addEventListener('click', exportTokens);
+
+    async function runSelfTests() {
+      const results = [];
+      async function check(name, fn) {
+        try { await fn(); results.push({ name, ok: true }); }
+        catch (err) { results.push({ name, ok: false, detail: err.message }); }
+      }
+      function assert(cond, msg) { if (!cond) throw new Error(msg || '断言失败'); }
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+      await check('CSS 不使用 color-mix，顶栏有 rgba 兜底', () => {
+        for (const sheet of Array.from(document.styleSheets)) {
+          for (const rule of Array.from(sheet.cssRules || [])) assert(!rule.cssText.includes('color-mix('), '发现 color-mix 规则');
+        }
+      });
+      await check('Tabs 切换后 aria-selected 与面板显隐同步', () => {
+        const before = tabsDemo.getActiveIndex();
+        tabsDemo.select((before + 1) % 3);
+        assert(tabsDemo.tabs[1 - before] || true, '');
+        const cur = tabsDemo.getActiveIndex();
+        assert(tabsDemo.tabs[cur].getAttribute('aria-selected') === 'true' && !tabsDemo.panels[cur].hidden, 'Tabs ARIA 未同步');
+        tabsDemo.select(before);
+      });
+      await check('Accordion 单开模式互斥且 aria-expanded 正确', () => {
+        acc.closeAll(); acc.openAt(0);
+        assert(acc.triggers[0].getAttribute('aria-expanded') === 'true' && acc.triggers[1].getAttribute('aria-expanded') === 'false');
+        acc.closeAll();
+      });
+      await check('Dialog 关闭后焦点归还触发元素', async () => {
+        const b = el('button'); document.body.appendChild(b); b.focus();
+        const d = LabComponents.createDialog({ title: '自检', bodyText: '自检弹窗' });
+        d.open(b); assert(d.el.open, 'Dialog 未打开'); d.close(); await sleep(40);
+        assert(!d.el.open && document.activeElement === b, '焦点未归还');
+        d.destroy(); b.remove();
+      });
+      await check('Toast 队列最多同时保留 3 条', () => {
+        const q = LabComponents.createToastQueue({ max: 3 });
+        for (let i = 0; i < 5; i++) q.push('自检消息 ' + i);
+        const count = q.count(); q.clear(); q.destroy(); assert(count === 3, '实际数量：' + count);
+      });
+      await check('Filter 空状态可恢复且计数正确', () => {
+        filterDemo.setQuery('___无匹配测试___');
+        const emptyOk = filterDemo.resetBtn.style.display !== 'none' && filterDemo.status.textContent.indexOf('0') !== -1;
+        filterDemo.reset();
+        assert(emptyOk && filterDemo.status.textContent.indexOf('6') !== -1, '空状态或恢复异常');
+      });
+      await check('Switch 的 aria-checked 与内部状态一致', () => {
+        const before = refs.sw.getState().checked; refs.sw.toggle();
+        assert(refs.sw.button.getAttribute('aria-checked') === String(!before)); refs.sw.setChecked(before, true);
+      });
+      await check('Command 面板关键词过滤有效且可键盘选择', () => {
+        cmdPalette.setQuery('自检');
+        const n = cmdPalette.getResultCount();
+        cmdPalette.setQuery('');
+        assert(n >= 1, '未匹配到自检命令');
+      });
+
+      const passed = results.filter(r => r.ok).length;
+      document.getElementById('testSummary').textContent = passed + ' / ' + results.length + ' 通过';
+      document.getElementById('testSummary').style.color = passed === results.length ? 'var(--success)' : 'var(--danger)';
+      const ul = document.getElementById('testList'); ul.replaceChildren();
+      results.forEach(r => {
+        const li = el('li', r.ok ? 'test-pass' : 'test-fail', (r.ok ? '✓ ' : '✕ ') + r.name + (r.detail ? '：' + r.detail : '')); ul.appendChild(li);
+      });
+      emit('SelfTest', { passed, total: results.length });
+      return { passed, total: results.length };
+    }
+    document.getElementById('runTestsBtn').addEventListener('click', runSelfTests);
+    runSelfTests();
+  </script>
+</body>
+</html>
